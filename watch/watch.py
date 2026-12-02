@@ -186,8 +186,10 @@ def main():
 
     # 3. Look for news.
     found, failed, counts = [], [], []
+    # A headline counts if it passes any search's headline test, whichever search it turned up in.
+    tests = [re.compile(m, re.I) for _, _, _, m in FEEDS]
+    counts_change = lambda title: any(t.search(title) for t in tests) and not IGNORE.search(title)
     for name, query, lang, must in FEEDS:
-        must_re = re.compile(must, re.I)
         try:
             items = fetch(query, lang)
         except Exception as e:  # network trouble, blocked, bad XML...
@@ -196,7 +198,7 @@ def main():
         counts.append("%s: %d" % (name, len(items)))
         for it in items:
             if TEST:
-                if len(found) < 12 and must_re.search(it["title"]) and not IGNORE.search(it["title"]):
+                if len(found) < 12 and counts_change(it["title"]) and it["id"] not in {f["id"] for f in found}:
                     found.append(dict(it, feed=name))
                 continue
             if it["id"] in seen:
@@ -204,7 +206,7 @@ def main():
             seen.add(it["id"])
             if it["when"] and it["when"] <= since:
                 continue
-            if must_re.search(it["title"]) and not IGNORE.search(it["title"]):
+            if counts_change(it["title"]):
                 found.append(dict(it, feed=name))
 
     if TEST:
