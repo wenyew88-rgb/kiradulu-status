@@ -38,22 +38,29 @@ TEST = os.environ.get("TEST_RUN", "").lower() == "true"
 LABEL = "rules-watch"
 SITE_DATE = lambda iso: datetime.date.fromisoformat(iso).strftime("%-d %b %Y")
 
-# Google News searches, limited to Malaysia and the last 14 days. Kept narrow on purpose,
-# so everyday property news ("free stamp duty" promotions and the like) doesn't trip it.
+# Google News searches, limited to Malaysia and the last 14 days. Each has its own headline test, so only
+# headlines that report an actual change count (a new fee order, a gazetted exemption, the Finance Bill
+# clearing the Dewan Negara...). Everyday explainers and promotions don't hold the date.
 FEEDS = [
-    ("Lawyers' fee rules (English)", '"Solicitors\' Remuneration" OR "Solicitors Remuneration Order"', "en"),
-    ("Lawyers' fee rules (Malay)", '"Saraan Peguam Cara"', "ms"),
-    ("Stamp duty orders (English)", '"stamp duty" (gazette OR gazetted OR "exemption order") (home OR house OR property OR residential)', "en"),
-    ("Stamp duty orders (Malay)", '"duti setem" (warta OR diwartakan OR "perintah duti setem") (rumah OR hartanah OR kediaman)', "ms"),
-    ("Finance Bill / Act 2026", '"Finance Bill 2026" OR "Finance Act 2026" OR "Rang Undang-Undang Kewangan 2026" OR "Akta Kewangan 2026"', "en"),
+    ("Lawyers' fee rules (English)",
+     '"Solicitors\' Remuneration" OR "Solicitors Remuneration Order" OR "conveyancing fees" Malaysia',
+     "en", r"remuneration|conveyanc|scale fee|legal fees? (hike|increase|rise|up)"),
+    ("Lawyers' fee rules (Malay)",
+     '"Saraan Peguam Cara" OR ("fi guaman" hartanah)',
+     "ms", r"saraan peguam|fi guaman"),
+    ("Stamp duty changes (English)",
+     '"stamp duty" (gazette OR gazetted OR "exemption order" OR "takes effect" OR "in force") (home OR house OR property OR residential) Malaysia',
+     "en", r"stamp dut.*(gazett|order|in force|takes effect|effective|now law|hike|increase|raise|new rate)|(gazett|order|in force|takes effect|effective|hike|increase|raise|new rate).*stamp dut"),
+    ("Stamp duty changes (Malay)",
+     '"duti setem" (warta OR diwartakan OR perintah OR "berkuat kuasa") (rumah OR hartanah OR kediaman)',
+     "ms", r"duti setem.*(warta|perintah|berkuat kuasa|naik|kenaikan|baharu)|(warta|perintah|berkuat kuasa|naik|kenaikan|baharu).*duti setem"),
+    ("Finance Bill / Act 2026",
+     '("Finance Bill 2026" OR "Finance Act 2026" OR "Rang Undang-Undang Kewangan 2026" OR "Akta Kewangan 2026") ("Dewan Negara" OR "royal assent" OR gazette OR gazetted OR perkenan OR diwartakan) Malaysia',
+     "en", r"(finance (bill|act)|kewangan).*(dewan negara|royal assent|perkenan|gazett|warta)|(dewan negara|royal assent|perkenan|gazett|warta).*(finance (bill|act)|kewangan)"),
 ]
-# A headline must also mention one of these before it counts.
-RELEVANT = re.compile(
-    r"remuneration|saraan peguam|stamp dut|duti setem|finance bill|finance act|undang-undang kewangan|akta kewangan|conveyanc|legal fee|guaman",
-    re.I,
-)
-# ...and must not be about these unrelated stamp duty topics.
+# Never count these: other countries, and stamp duty on things other than homes.
 IGNORE = re.compile(
+    r"\b(kenya|pakistan|uganda|nigeria|ghana|zambia|tanzania|india|philippines|singapore|indonesia|ireland|hmrc|house of commons)\b|"
     r"purchase order|quotation|sebut harga|pesanan belian|\bshares?\b|saham|insurance|insurans|tenancy|sewa|"
     r"free (stamp|legal|spa|mot)|percuma|new launch|pelancaran|promo|rebate|giveaway|cashback",
     re.I,
@@ -179,7 +186,8 @@ def main():
 
     # 3. Look for news.
     found, failed, counts = [], [], []
-    for name, query, lang in FEEDS:
+    for name, query, lang, must in FEEDS:
+        must_re = re.compile(must, re.I)
         try:
             items = fetch(query, lang)
         except Exception as e:  # network trouble, blocked, bad XML...
@@ -188,7 +196,7 @@ def main():
         counts.append("%s: %d" % (name, len(items)))
         for it in items:
             if TEST:
-                if len(found) < 12 and RELEVANT.search(it["title"]) and not IGNORE.search(it["title"]):
+                if len(found) < 12 and must_re.search(it["title"]) and not IGNORE.search(it["title"]):
                     found.append(dict(it, feed=name))
                 continue
             if it["id"] in seen:
@@ -196,7 +204,7 @@ def main():
             seen.add(it["id"])
             if it["when"] and it["when"] <= since:
                 continue
-            if RELEVANT.search(it["title"]) and not IGNORE.search(it["title"]):
+            if must_re.search(it["title"]) and not IGNORE.search(it["title"]):
                 found.append(dict(it, feed=name))
 
     if TEST:
