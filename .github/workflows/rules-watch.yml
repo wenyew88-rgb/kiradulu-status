@@ -31,10 +31,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          TEST_RUN: "false"
+          TEST_RUN: ${{ github.event_name == 'push' }}
         run: python3 watch/watch.py
 
       - name: Save the result
+        if: github.event_name != 'push'
         run: |
           git config user.name "kiradulu-rules-watch"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
