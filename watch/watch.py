@@ -107,8 +107,16 @@ def github(method, path, body=None):
 
 
 def open_issue_exists():
+    """Number of the open rules-watch issue, or None."""
     issues = github("GET", "/issues?state=open&labels=%s&per_page=5" % LABEL)
-    return any("pull_request" not in i for i in issues or [])
+    for i in issues or []:
+        if "pull_request" not in i:
+            return i.get("number") or True
+    return None
+
+
+def comment(number, body):
+    github("POST", "/issues/%s/comments" % number, {"body": body})
 
 
 def open_issue(title, body):
@@ -243,7 +251,11 @@ def main():
         rules["pending"] = "News that may mean a rule change: " + "; ".join(f["title"] for f in found[:5])
         rules["summary"] = "Automatic watch on %s found news that may affect the rules; the date is held until it's reviewed." % TODAY
         state["issue_opened_for"] = rules["pending"]
-        if not open_issue_exists():
+        existing = open_issue_exists()
+        if existing and existing is not True:
+            comment(existing, "More news turned up that might mean a rule change:\n\n" + "\n".join(lines)
+                    + "\n\nThe date stays at **%s** until this issue is closed." % SITE_DATE(rules.get("checked")))
+        elif not existing:
             open_issue(
                 "Rules watch: news to check (kiradulu.net date held at %s)" % SITE_DATE(rules.get("checked")),
                 "The daily rules watch spotted news that **might** mean the legal fee or stamp duty rules have changed:\n\n"
@@ -254,7 +266,7 @@ def main():
                   "- If none of them change the lawyers' scale fees, the stamp duty rates or the first-home exemption: **close this issue**. The date starts moving again tomorrow.\n"
                   "- If one does: the calculator needs updating before you close this.",
             )
-        log("Found %d item(s); opened an issue and held the date." % len(found))
+        log("Found %d item(s); flagged them on GitHub and held the date." % len(found))
     else:
         rules.update({
             "checked": TODAY, "status": "ok", "pending": "",
